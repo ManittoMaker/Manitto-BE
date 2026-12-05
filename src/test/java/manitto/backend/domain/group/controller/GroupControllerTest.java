@@ -7,11 +7,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import tools.jackson.databind.ObjectMapper;
 import java.util.Map;
+import java.util.UUID;
 import manitto.backend.config.mongo.EnableMongoTestServer;
 import manitto.backend.domain.group.repository.GroupRepository;
 import manitto.backend.global.exception.ErrorCode;
+import manitto.backend.global.util.IdempotencyKey;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +60,29 @@ class GroupControllerTest {
         assertDuplicated(LEADER_NAME, GROUP_NAME + blank);
         assertDuplicated(LEADER_NAME, blank + GROUP_NAME);
         assertDuplicated(LEADER_NAME + blank, GROUP_NAME);
+    }
+
+    @Test
+    void create_정상_같은_멱등_키_헤더로_재요청하면_같은_그룹을_반환한다() throws Exception {
+        String key = UUID.randomUUID().toString();
+        String body = objectMapper.writeValueAsString(Map.of("leaderName", LEADER_NAME, "groupName", "식물"));
+
+        String first = createGroupWithKey(body, key)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String retried = createGroupWithKey(body, key)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(retried).isEqualTo(first);
+        assertThat(groupRepository.count()).isEqualTo(2);
+    }
+
+    private ResultActions createGroupWithKey(String body, String key) throws Exception {
+        return mockMvc.perform(post("/api/groups")
+                .header(IdempotencyKey.HEADER, key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     private void assertDuplicated(String leaderName, String groupName) throws Exception {
