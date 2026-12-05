@@ -28,11 +28,13 @@ import manitto.backend.domain.match.repository.MatchRepository;
 import manitto.backend.global.exception.CustomException;
 import manitto.backend.global.exception.ErrorCode;
 import manitto.backend.testUtil.MatchDtoMother;
+import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @Tag("integration")
@@ -50,6 +52,8 @@ class MatchServiceTest {
     private GroupRepository groupRepository;
     @Autowired
     private GroupService groupService;
+    @Autowired
+    private MongoTemplate mongoTemplate;
     @MockitoSpyBean
     private MatchValidator matchValidator;
 
@@ -294,6 +298,20 @@ class MatchServiceTest {
                 .isInstanceOf(CustomException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+    }
+
+    @Test
+    void matchStart_정상_멱등_키_없이_생성한_서로_다른_매칭은_키_인덱스에서_충돌하지_않는다() {
+        String groupId = saveGroup("group");
+        String otherGroupId = saveGroup("otherGroup");
+
+        matchService.matchStart(groupId, MatchDtoMother.createMatchStartReq(NAMES), null);
+        matchService.matchStart(otherGroupId, MatchDtoMother.createMatchStartReq(NAMES), null);
+
+        assertThat(matchRepository.count()).isEqualTo(2);
+        assertThat(mongoTemplate.getCollection("matches")
+                .countDocuments(new Document("idempotencyKey", new Document("$exists", true))))
+                .isZero();
     }
 
     @Test

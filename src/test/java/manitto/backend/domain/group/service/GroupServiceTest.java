@@ -144,7 +144,7 @@ public class GroupServiceTest {
         // given
         String key = UUID.randomUUID().toString();
         groupService.create(GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리"), key);
-        GroupCreateReq otherReq = GroupDtoMother.createGroupCreateReq("디지몬", "팽도리");
+        GroupCreateReq otherReq = GroupDtoMother.createGroupCreateReq("동물", "고양이");
 
         // when, then
         assertThatThrownBy(() -> groupService.create(otherReq, key))
@@ -155,9 +155,9 @@ public class GroupServiceTest {
     }
 
     @Test
-    void create_정상_멱등_키가_없는_그룹은_여러_개_저장할_수_있다() {
+    void create_정상_멱등_키_없이_생성한_서로_다른_그룹은_키_인덱스에서_충돌하지_않는다() {
         groupService.create(GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리"), null);
-        groupService.create(GroupDtoMother.createGroupCreateReq("디지몬", "팽도리"), null);
+        groupService.create(GroupDtoMother.createGroupCreateReq("동물", "고양이"), null);
 
         assertThat(groupRepository.count()).isEqualTo(2);
         assertThat(mongoTemplate.getCollection("groups")
