@@ -1,6 +1,7 @@
 package manitto.backend.domain.match.service;
 
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import manitto.backend.domain.group.entity.Group;
 import manitto.backend.domain.group.repository.GroupTemplateRepository;
@@ -14,15 +15,21 @@ import manitto.backend.domain.match.dto.response.MatchGetGroupResultRes;
 import manitto.backend.domain.match.dto.response.MatchGetResultRes;
 import manitto.backend.domain.match.entity.Match;
 import manitto.backend.domain.match.entity.MatchResult;
+import manitto.backend.domain.match.repository.MatchRepository;
 import manitto.backend.domain.match.repository.MatchTemplateRepository;
+import manitto.backend.global.exception.CustomException;
+import manitto.backend.global.exception.ErrorCode;
 import manitto.backend.global.repository.GlobalMongoTemplateRepository;
+import manitto.backend.global.util.IdempotencyKey;
 import manitto.backend.global.util.StringProcessor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
 public class MatchService {
 
+    private final MatchRepository matchRepository;
     private final MatchTemplateRepository matchTemplateRepository;
     private final GlobalMongoTemplateRepository globalMongoTemplateRepository;
     private final GroupTemplateRepository groupTemplateRepository;
@@ -39,18 +46,50 @@ public class MatchService {
     }
 
     public MatchAllResultRes matchStart(String groupId, MatchStartReq req) {
-        groupValidator.validateExists(groupId);
-        matchValidator.validateAlreadyExists(groupId);
+        return matchStart(groupId, req, null);
+    }
 
+    public MatchAllResultRes matchStart(String groupId, MatchStartReq req, String idempotencyKey) {
+        IdempotencyKey.validate(idempotencyKey);
         List<String> names = StringProcessor.filterNotBlank(req.getNames());
+        Optional<MatchAllResultRes> savedResult = findSavedResult(groupId, names, idempotencyKey);
+        if (savedResult.isPresent()) {
+            return savedResult.get();
+        }
+
+        groupValidator.validateExists(groupId);
+        // 같은 키로 동시에 들어온 요청은 먼저 저장된 결과를 반환
+        try {
+            matchValidator.validateAlreadyExists(groupId);
+        } catch (CustomException e) {
+            return findSavedResult(groupId, names, idempotencyKey).orElseThrow(() -> e);
+        }
+
         matchValidator.validateMinimumSize(names);
         matchValidator.validateDuplicateName(names);
 
         List<MatchResult> matchResults = matchProcessor.matching(names);
-        Match match = Match.create(groupId, matchResults);
-        globalMongoTemplateRepository.saveWithoutDuplicatedId(match, Match.class);
+        Match match = Match.create(groupId, matchResults, idempotencyKey);
+        try {
+            globalMongoTemplateRepository.saveWithoutDuplicatedId(match, Match.class);
+        } catch (DuplicateKeyException e) {
+            return findSavedResult(groupId, names, idempotencyKey).orElseThrow(() -> e);
+        }
 
         return MatchDtoMapper.toMatchAllResultRes(groupId, matchResults);
+    }
+
+    private Optional<MatchAllResultRes> findSavedResult(String groupId, List<String> names, String idempotencyKey) {
+        if (idempotencyKey == null) {
+            return Optional.empty();
+        }
+        return matchRepository.findByIdempotencyKey(idempotencyKey)
+                .map(match -> {
+                    if (!match.isSameRequest(groupId, names)) {
+                        throw new CustomException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+                    }
+                    return MatchDtoMapper.toMatchAllResultRes(match.getGroupId(), match.getMatches());
+                });
     }
 
     public MatchGetGroupResultRes getGroupResult(MatchGetGroupResultReq req) {
