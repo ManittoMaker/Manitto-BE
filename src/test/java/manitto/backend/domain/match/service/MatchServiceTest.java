@@ -2,10 +2,12 @@ package manitto.backend.domain.match.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import manitto.backend.config.mongo.EnableMongoTestServer;
 import manitto.backend.domain.group.dto.response.GroupGetNameRes;
@@ -34,6 +36,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 @EnableMongoTestServer
 class MatchServiceTest {
+
+    private static final List<String> NAMES = List.of("name1", "name2", "name3");
 
     @Autowired
     private MatchService matchService;
@@ -153,6 +157,29 @@ class MatchServiceTest {
     }
 
     @Test
+    void matchStart_에러_이미_매칭된_그룹() {
+        // given
+        String leaderName = "leader";
+        String groupName = "group";
+        String password = "password";
+
+        MatchStartReq req = MatchDtoMother.createMatchStartReq(List.of("name1", "name2"));
+
+        Group group = Group.create(leaderName, groupName, password);
+        group = groupRepository.save(group);
+        String groupId = group.getId();
+        matchService.matchStart(groupId, req);
+
+        // when
+
+        // then
+        assertThatThrownBy(() -> matchService.matchStart(groupId, req))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.MATCH_ALREADY_EXIST);
+    }
+
+    @Test
     void getGroupResult_정상_응답() {
         // given
         String leaderName = "리더명";
@@ -215,5 +242,56 @@ class MatchServiceTest {
                 .isInstanceOf(CustomException.class)
                 .extracting(e -> ((CustomException) e).getErrorCode())
                 .isEqualTo(ErrorCode.GROUP_NOT_FOUND);
+    }
+
+    @Test
+    void matchStart_정상_같은_멱등_키로_재요청하면_처음_매칭_결과를_반환한다() {
+        String groupId = saveGroup("group");
+        // given
+        String key = UUID.randomUUID().toString();
+        MatchStartReq req = MatchDtoMother.createMatchStartReq(NAMES);
+        MatchAllResultRes first = matchService.matchStart(groupId, req, key);
+
+        // when
+        MatchAllResultRes retried = matchService.matchStart(groupId, req, key);
+
+        // then
+        assertThat(retried.getResult())
+                .extracting(MatchResult::getGiver, MatchResult::getReceiver, MatchResult::getPassword)
+                .containsExactlyElementsOf(first.getResult().stream()
+                        .map(r -> tuple(r.getGiver(), r.getReceiver(), r.getPassword()))
+                        .toList());
+        assertThat(matchRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void matchStart_에러_같은_멱등_키로_다른_멤버를_요청하면_거절한다() {
+        String groupId = saveGroup("group");
+        String key = UUID.randomUUID().toString();
+        matchService.matchStart(groupId, MatchDtoMother.createMatchStartReq(NAMES), key);
+        MatchStartReq otherReq = MatchDtoMother.createMatchStartReq(List.of("name1", "name2"));
+
+        assertThatThrownBy(() -> matchService.matchStart(groupId, otherReq, key))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+    }
+
+    @Test
+    void matchStart_에러_같은_멱등_키로_다른_그룹을_요청하면_거절한다() {
+        String groupId = saveGroup("group");
+        String key = UUID.randomUUID().toString();
+        MatchStartReq req = MatchDtoMother.createMatchStartReq(NAMES);
+        matchService.matchStart(groupId, req, key);
+        String otherGroupId = saveGroup("otherGroup");
+
+        assertThatThrownBy(() -> matchService.matchStart(otherGroupId, req, key))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+    }
+
+    private String saveGroup(String groupName) {
+        return groupRepository.save(Group.create("leader", groupName, "password")).getId();
     }
 }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import manitto.backend.config.mongo.EnableMongoTestServer;
 import manitto.backend.domain.group.dto.request.GroupCreateReq;
@@ -14,12 +15,15 @@ import manitto.backend.domain.group.entity.Group;
 import manitto.backend.domain.group.repository.GroupCountTemplateRepository;
 import manitto.backend.domain.group.repository.GroupRepository;
 import manitto.backend.global.exception.CustomException;
+import manitto.backend.global.exception.ErrorCode;
 import manitto.backend.testUtil.GroupDtoMother;
+import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.mongodb.core.MongoTemplate;
 
 @Tag("integration")
 @SpringBootTest
@@ -32,6 +36,8 @@ public class GroupServiceTest {
     private GroupRepository groupRepository;
     @Autowired
     private GroupCountTemplateRepository groupCountTemplateRepository;
+    @Autowired
+    private MongoTemplate mongoTemplate;
 
     @BeforeEach
     void setUp() {
@@ -110,5 +116,47 @@ public class GroupServiceTest {
 
         // then
         assertThat(result.getCount()).isInstanceOf(Integer.class);
+    }
+
+    @Test
+    void create_정상_같은_멱등_키로_재요청하면_처음_결과를_반환하고_그룹은_하나만_저장한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+        GroupCreateRes first = groupService.create(req, key);
+
+        // when
+        GroupCreateRes retried = groupService.create(req, key);
+
+        // then
+        assertThat(retried.getGroupId()).isEqualTo(first.getGroupId());
+        assertThat(retried.getPassword()).isEqualTo(first.getPassword());
+        assertThat(groupRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void create_에러_같은_멱등_키로_다른_내용을_요청하면_거절한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        groupService.create(GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리"), key);
+        GroupCreateReq otherReq = GroupDtoMother.createGroupCreateReq("디지몬", "팽도리");
+
+        // when, then
+        assertThatThrownBy(() -> groupService.create(otherReq, key))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+        assertThat(groupRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void create_정상_멱등_키가_없는_그룹은_여러_개_저장할_수_있다() {
+        groupService.create(GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리"), null);
+        groupService.create(GroupDtoMother.createGroupCreateReq("디지몬", "팽도리"), null);
+
+        assertThat(groupRepository.count()).isEqualTo(2);
+        assertThat(mongoTemplate.getCollection("groups")
+                .countDocuments(new Document("idempotencyKey", new Document("$exists", true))))
+                .isZero();
     }
 }
