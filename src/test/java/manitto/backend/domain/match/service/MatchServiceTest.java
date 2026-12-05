@@ -3,6 +3,8 @@ package manitto.backend.domain.match.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @Tag("integration")
 @SpringBootTest
@@ -47,6 +50,8 @@ class MatchServiceTest {
     private GroupRepository groupRepository;
     @Autowired
     private GroupService groupService;
+    @MockitoSpyBean
+    private MatchValidator matchValidator;
 
     @BeforeEach
     void setUp() {
@@ -289,6 +294,52 @@ class MatchServiceTest {
                 .isInstanceOf(CustomException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+    }
+
+    @Test
+    void matchStart_정상_검증_중에_같은_멱등_키의_매칭이_저장되면_저장된_매칭_결과를_반환한다() {
+        // given
+        String groupId = saveGroup("group");
+        String key = UUID.randomUUID().toString();
+        MatchStartReq req = MatchDtoMother.createMatchStartReq(List.of("name1", "name2"));
+        Match saved = Match.create(groupId, List.of(
+                MatchResult.create("name1", "password1", "name2"),
+                MatchResult.create("name2", "password2", "name1")), key);
+        doAnswer(invocation -> {
+            matchRepository.save(saved);
+            return invocation.callRealMethod();
+        }).when(matchValidator).validateAlreadyExists(any());
+
+        // when
+        MatchAllResultRes result = matchService.matchStart(groupId, req, key);
+
+        // then
+        assertThat(result.getResult()).extracting(MatchResult::getPassword)
+                .containsExactly("password1", "password2");
+        assertThat(matchRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void matchStart_정상_저장_직전에_같은_멱등_키의_매칭이_저장되면_저장된_매칭_결과를_반환한다() {
+        // given
+        String groupId = saveGroup("group");
+        String key = UUID.randomUUID().toString();
+        MatchStartReq req = MatchDtoMother.createMatchStartReq(List.of("name1", "name2"));
+        Match saved = Match.create(groupId, List.of(
+                MatchResult.create("name1", "password1", "name2"),
+                MatchResult.create("name2", "password2", "name1")), key);
+        doAnswer(invocation -> {
+            matchRepository.save(saved);
+            return null;
+        }).when(matchValidator).validateAlreadyExists(any());
+
+        // when
+        MatchAllResultRes result = matchService.matchStart(groupId, req, key);
+
+        // then
+        assertThat(result.getResult()).extracting(MatchResult::getPassword)
+                .containsExactly("password1", "password2");
+        assertThat(matchRepository.count()).isEqualTo(1);
     }
 
     private String saveGroup(String groupName) {

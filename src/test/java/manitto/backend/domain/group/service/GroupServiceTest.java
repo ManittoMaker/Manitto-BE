@@ -3,6 +3,8 @@ package manitto.backend.domain.group.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @Tag("integration")
 @SpringBootTest
@@ -38,6 +41,8 @@ public class GroupServiceTest {
     private GroupCountTemplateRepository groupCountTemplateRepository;
     @Autowired
     private MongoTemplate mongoTemplate;
+    @MockitoSpyBean
+    private GroupValidator groupValidator;
 
     @BeforeEach
     void setUp() {
@@ -158,5 +163,43 @@ public class GroupServiceTest {
         assertThat(mongoTemplate.getCollection("groups")
                 .countDocuments(new Document("idempotencyKey", new Document("$exists", true))))
                 .isZero();
+    }
+
+    @Test
+    void create_정상_검증_중에_같은_멱등_키의_그룹이_저장되면_저장된_그룹을_반환한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+        Group saved = Group.create("팽도리", "포켓몬", "password", key);
+        doAnswer(invocation -> {
+            groupRepository.save(saved);
+            return invocation.callRealMethod();
+        }).when(groupValidator).validateLeaderAndGroupUnique(any(), any());
+
+        // when
+        GroupCreateRes result = groupService.create(req, key);
+
+        // then
+        assertThat(result.getGroupId()).isEqualTo(saved.getId());
+        assertThat(groupRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void create_정상_저장_직전에_같은_멱등_키의_그룹이_저장되면_저장된_그룹을_반환한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+        Group saved = Group.create("팽도리", "포켓몬", "password", key);
+        doAnswer(invocation -> {
+            groupRepository.save(saved);
+            return null;
+        }).when(groupValidator).validateLeaderAndGroupUnique(any(), any());
+
+        // when
+        GroupCreateRes result = groupService.create(req, key);
+
+        // then
+        assertThat(result.getGroupId()).isEqualTo(saved.getId());
+        assertThat(groupRepository.count()).isEqualTo(1);
     }
 }
