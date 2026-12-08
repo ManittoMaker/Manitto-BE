@@ -31,6 +31,7 @@ public enum ErrorCode {
     CRITICAL_ID_ERROR(-109, "엔티티 ID 설정에 오류가 발생했습니다.", 500),
     IDEMPOTENCY_KEY_INVALID(-110, "멱등 키는 UUID 버전 4 형식이어야 합니다.", 422),
     IDEMPOTENCY_KEY_REUSED(-111, "같은 멱등 키로 다른 요청이 들어왔습니다.", 422),
+    DB_UNAVAILABLE(-112, "일시적으로 데이터베이스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.", 503),
 
     // Match
     MATCH_NOT_VALID(-300, "유효하지 않은 매치입니다.", 400),

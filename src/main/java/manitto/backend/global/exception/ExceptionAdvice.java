@@ -3,6 +3,7 @@ package manitto.backend.global.exception;
 
 import static manitto.backend.global.exception.ErrorCode.NOT_FOUND_PATH;
 
+import com.mongodb.MongoNotPrimaryException;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -10,6 +11,8 @@ import lombok.extern.slf4j.Slf4j;
 import manitto.backend.global.dto.response.ErrorResponse;
 import manitto.backend.global.dto.response.result.ParameterData;
 import manitto.backend.global.dto.response.result.ServerErrorData;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.mongodb.UncategorizedMongoDbException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -45,6 +48,34 @@ public class ExceptionAdvice {
                 .errorMessage(e.getMessage())
                 .build();
         return ErrorResponse.of(ErrorCode.SERVER_UNTRACKED_ERROR, serverErrorData);
+    }
+
+    /**
+     * DB 일시 장애
+     */
+    @ExceptionHandler(DataAccessResourceFailureException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public ErrorResponse<Void> handleDbUnavailableException(DataAccessResourceFailureException e) {
+        log.warn("[DB UNAVAILABLE] class: [{}], message: [{}]",
+                e.getClass().getSimpleName(),
+                e.getMessage());
+
+        return ErrorResponse.of(ErrorCode.DB_UNAVAILABLE);
+    }
+
+    /**
+     * 분류되지 않은 MongoDB 예외
+     */
+    @ExceptionHandler(UncategorizedMongoDbException.class)
+    public ResponseEntity<ErrorResponse<?>> handleUncategorizedMongoDbException(UncategorizedMongoDbException e) {
+        // 요청한 DB 노드가 Primary가 아니면 선출 중이므로 재시도할 수 있게 503으로 응답
+        if (e.getCause() instanceof MongoNotPrimaryException) {
+            log.warn("[DB UNAVAILABLE] class: [{}], message: [{}]",
+                    e.getClass().getSimpleName(),
+                    e.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ErrorResponse.of(ErrorCode.DB_UNAVAILABLE));
+        }
+        return ResponseEntity.internalServerError().body(handleUntrackedException(e));
     }
 
     /**

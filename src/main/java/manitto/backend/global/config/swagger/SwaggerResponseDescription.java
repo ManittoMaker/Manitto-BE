@@ -48,7 +48,8 @@ public enum SwaggerResponseDescription {
                 ErrorCode.INVALID_PARAMETER,
                 ErrorCode.PARAMETER_VALIDATION_ERROR,
                 ErrorCode.PARAMETER_GRAMMAR_ERROR,
-                ErrorCode.OBJECT_NOT_FOUND
+                ErrorCode.OBJECT_NOT_FOUND,
+                ErrorCode.DB_UNAVAILABLE
         )));
 
         if (this.name().startsWith("MATCH_")) {
