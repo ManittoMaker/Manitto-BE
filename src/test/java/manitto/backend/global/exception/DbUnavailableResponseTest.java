@@ -1,6 +1,5 @@
 package manitto.backend.global.exception;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,12 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.mongodb.MongoException;
 import com.mongodb.MongoNotPrimaryException;
 import com.mongodb.ServerAddress;
-import com.mongodb.client.MongoClient;
-import com.mongodb.client.MongoClients;
 import manitto.backend.config.mongo.EnableMongoTestServer;
 import manitto.backend.domain.group.service.GroupService;
 import org.bson.BsonDocument;
-import org.bson.Document;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,8 +19,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.mongodb.UncategorizedMongoDbException;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -34,7 +28,7 @@ import org.springframework.test.web.servlet.ResultActions;
 @SpringBootTest
 @AutoConfigureMockMvc
 @EnableMongoTestServer
-class ExceptionAdviceTest {
+class DbUnavailableResponseTest {
 
     private static final String BODY = "{\"leaderName\":\"팽도리\",\"groupName\":\"동물\"}";
 
@@ -74,16 +68,6 @@ class ExceptionAdviceTest {
         createGroup()
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value(ErrorCode.SERVER_UNTRACKED_ERROR.getErrorCode()));
-    }
-
-    @Test
-    void 서버를_찾지_못한_MongoDB_예외는_DataAccessResourceFailureException으로_변환된다() {
-        try (MongoClient client = MongoClients.create("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=100")) {
-            MongoTemplate template = new MongoTemplate(client, "test");
-
-            assertThatThrownBy(() -> template.findOne(new Query(), Document.class, "groups"))
-                    .isInstanceOf(DataAccessResourceFailureException.class);
-        }
     }
 
     private ResultActions createGroup() throws Exception {

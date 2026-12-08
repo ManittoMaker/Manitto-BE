@@ -68,6 +68,7 @@ public class ExceptionAdvice {
      */
     @ExceptionHandler(UncategorizedMongoDbException.class)
     public ResponseEntity<ErrorResponse<?>> handleUncategorizedMongoDbException(UncategorizedMongoDbException e) {
+        // 요청한 DB 노드가 Primary가 아니면 선출 중이므로 재시도할 수 있게 503으로 응답
         if (e.getCause() instanceof MongoNotPrimaryException) {
             log.warn("[DB UNAVAILABLE] class: [{}], message: [{}]",
                     e.getClass().getSimpleName(),
