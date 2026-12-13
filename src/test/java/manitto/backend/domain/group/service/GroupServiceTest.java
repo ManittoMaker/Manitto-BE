@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,7 @@ import manitto.backend.domain.group.dto.response.GroupCreateRes;
 import manitto.backend.domain.group.entity.Group;
 import manitto.backend.domain.group.repository.GroupCountTemplateRepository;
 import manitto.backend.domain.group.repository.GroupRepository;
+import manitto.backend.domain.group.repository.GroupTemplateRepository;
 import manitto.backend.global.exception.CustomException;
 import manitto.backend.global.exception.ErrorCode;
 import manitto.backend.testUtil.GroupDtoMother;
@@ -43,6 +45,8 @@ public class GroupServiceTest {
     private MongoTemplate mongoTemplate;
     @MockitoSpyBean
     private GroupValidator groupValidator;
+    @MockitoSpyBean
+    private GroupTemplateRepository groupTemplateRepository;
 
     @BeforeEach
     void setUp() {
@@ -200,6 +204,23 @@ public class GroupServiceTest {
 
         // then
         assertThat(result.getGroupId()).isEqualTo(saved.getId());
+        assertThat(groupRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void create_에러_같은_멱등_키의_그룹이_과반_복제_전이면_처리_중으로_거절한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+        groupRepository.save(Group.create("팽도리", "포켓몬", "password", key));
+        // 테스트 DB는 노드가 하나라 바로 과반 복제되므로, 과반 조회에서 보이지 않는 상태를 만듦
+        doReturn(Optional.empty()).when(groupTemplateRepository).findCommittedByIdempotencyKey(key);
+
+        // when, then
+        assertThatThrownBy(() -> groupService.create(req, key))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS);
         assertThat(groupRepository.count()).isEqualTo(1);
     }
 }

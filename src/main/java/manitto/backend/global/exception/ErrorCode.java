@@ -32,6 +32,7 @@ public enum ErrorCode {
     IDEMPOTENCY_KEY_INVALID(-110, "멱등 키는 UUID 버전 4 형식이어야 합니다.", 422),
     IDEMPOTENCY_KEY_REUSED(-111, "같은 멱등 키로 다른 요청이 들어왔습니다.", 422),
     DB_UNAVAILABLE(-112, "일시적으로 데이터베이스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.", 503),
+    IDEMPOTENCY_REQUEST_IN_PROGRESS(-113, "같은 멱등 키의 요청을 처리하고 있습니다. 잠시 후 다시 시도해 주세요.", 503),
 
     // Match
     MATCH_NOT_VALID(-300, "유효하지 않은 매치입니다.", 400),

@@ -18,7 +18,8 @@ public enum SwaggerResponseDescription {
             ErrorCode.MATCH_MEMBER_NAME_DUPLICATED,
             ErrorCode.MATCH_ALREADY_EXIST,
             ErrorCode.IDEMPOTENCY_KEY_INVALID,
-            ErrorCode.IDEMPOTENCY_KEY_REUSED
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            ErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS
     ))),
     MATCH_GET_FINAL_RESULT(new LinkedHashSet<>(Set.of(
             ErrorCode.GROUP_NOT_FOUND,
@@ -33,7 +34,8 @@ public enum SwaggerResponseDescription {
     GROUP_CREATE(new LinkedHashSet<>(Set.of(
             ErrorCode.GROUP_LEADER_AND_GROUP_NAME_DUPLICATED,
             ErrorCode.IDEMPOTENCY_KEY_INVALID,
-            ErrorCode.IDEMPOTENCY_KEY_REUSED
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            ErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS
     ))),
     GROUP_GET_NAME(new LinkedHashSet<>(Set.of(
 

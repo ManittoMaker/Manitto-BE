@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import manitto.backend.config.mongo.EnableMongoTestServer;
@@ -25,6 +27,7 @@ import manitto.backend.domain.match.dto.response.MatchGetResultRes;
 import manitto.backend.domain.match.entity.Match;
 import manitto.backend.domain.match.entity.MatchResult;
 import manitto.backend.domain.match.repository.MatchRepository;
+import manitto.backend.domain.match.repository.MatchTemplateRepository;
 import manitto.backend.global.exception.CustomException;
 import manitto.backend.global.exception.ErrorCode;
 import manitto.backend.testUtil.MatchDtoMother;
@@ -56,6 +59,8 @@ class MatchServiceTest {
     private MongoTemplate mongoTemplate;
     @MockitoSpyBean
     private MatchValidator matchValidator;
+    @MockitoSpyBean
+    private MatchTemplateRepository matchTemplateRepository;
 
     @BeforeEach
     void setUp() {
@@ -357,6 +362,26 @@ class MatchServiceTest {
         // then
         assertThat(result.getResult()).extracting(MatchResult::getPassword)
                 .containsExactly("password1", "password2");
+        assertThat(matchRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void matchStart_에러_같은_멱등_키의_매칭이_과반_복제_전이면_처리_중으로_거절한다() {
+        // given
+        String groupId = saveGroup("group");
+        String key = UUID.randomUUID().toString();
+        MatchStartReq req = MatchDtoMother.createMatchStartReq(List.of("name1", "name2"));
+        matchRepository.save(Match.create(groupId, List.of(
+                MatchResult.create("name1", "password1", "name2"),
+                MatchResult.create("name2", "password2", "name1")), key));
+        // 테스트 DB는 노드가 하나라 바로 과반 복제되므로, 과반 조회에서 보이지 않는 상태를 만듦
+        doReturn(Optional.empty()).when(matchTemplateRepository).findCommittedByIdempotencyKey(key);
+
+        // when, then
+        assertThatThrownBy(() -> matchService.matchStart(groupId, req, key))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS);
         assertThat(matchRepository.count()).isEqualTo(1);
     }
 
