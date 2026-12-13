@@ -10,6 +10,7 @@ import manitto.backend.domain.group.dto.response.GroupGetNameRes;
 import manitto.backend.domain.group.entity.Group;
 import manitto.backend.domain.group.repository.GroupCountTemplateRepository;
 import manitto.backend.domain.group.repository.GroupRepository;
+import manitto.backend.domain.group.repository.GroupTemplateRepository;
 import manitto.backend.global.exception.CustomException;
 import manitto.backend.global.exception.ErrorCode;
 import manitto.backend.global.repository.GlobalMongoTemplateRepository;
@@ -24,6 +25,7 @@ public class GroupService {
 
     private final GroupValidator groupValidator;
     private final GroupRepository groupRepository;
+    private final GroupTemplateRepository groupTemplateRepository;
     private final GroupCountIncrementer groupCountIncrementer;
     private final GroupCountTemplateRepository groupCountTemplateRepository;
     private final GlobalMongoTemplateRepository globalMongoTemplateRepository;
@@ -43,7 +45,7 @@ public class GroupService {
         try {
             groupValidator.validateLeaderAndGroupUnique(req.getLeaderName(), req.getGroupName());
         } catch (CustomException e) {
-            return findSavedResult(req, idempotencyKey).orElseThrow(() -> e);
+            return findSavedResultOrInProgress(req, idempotencyKey).orElseThrow(() -> e);
         }
 
         Group group = Group.create(req.getLeaderName(), req.getGroupName(), PasswordProvider.generatePassword(),
@@ -51,7 +53,7 @@ public class GroupService {
         try {
             globalMongoTemplateRepository.saveWithoutDuplicatedId(group, Group.class);
         } catch (DuplicateKeyException e) {
-            return findSavedResult(req, idempotencyKey).orElseThrow(() -> e);
+            return findSavedResultOrInProgress(req, idempotencyKey).orElseThrow(() -> e);
         }
         groupCountIncrementer.increment();
 
@@ -62,13 +64,22 @@ public class GroupService {
         if (idempotencyKey == null) {
             return Optional.empty();
         }
-        return groupRepository.findByIdempotencyKey(idempotencyKey)
+        return groupTemplateRepository.findCommittedByIdempotencyKey(idempotencyKey)
                 .map(group -> {
                     if (!group.isSameRequest(req.getLeaderName(), req.getGroupName())) {
                         throw new CustomException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
                     }
                     return toGroupCreateRes(group);
                 });
+    }
+
+    // 같은 키 문서가 과반 복제 전이면 첫 요청이 아직 끝나지 않았음을 응답
+    private Optional<GroupCreateRes> findSavedResultOrInProgress(GroupCreateReq req, String idempotencyKey) {
+        Optional<GroupCreateRes> savedResult = findSavedResult(req, idempotencyKey);
+        if (savedResult.isEmpty() && idempotencyKey != null && groupRepository.existsByIdempotencyKey(idempotencyKey)) {
+            throw new CustomException(ErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS);
+        }
+        return savedResult;
     }
 
     private GroupCreateRes toGroupCreateRes(Group group) {

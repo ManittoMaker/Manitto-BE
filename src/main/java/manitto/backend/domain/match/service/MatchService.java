@@ -62,7 +62,7 @@ public class MatchService {
         try {
             matchValidator.validateAlreadyExists(groupId);
         } catch (CustomException e) {
-            return findSavedResult(groupId, names, idempotencyKey).orElseThrow(() -> e);
+            return findSavedResultOrInProgress(groupId, names, idempotencyKey).orElseThrow(() -> e);
         }
 
         matchValidator.validateMinimumSize(names);
@@ -73,7 +73,7 @@ public class MatchService {
         try {
             globalMongoTemplateRepository.saveWithoutDuplicatedId(match, Match.class);
         } catch (DuplicateKeyException e) {
-            return findSavedResult(groupId, names, idempotencyKey).orElseThrow(() -> e);
+            return findSavedResultOrInProgress(groupId, names, idempotencyKey).orElseThrow(() -> e);
         }
 
         return MatchDtoMapper.toMatchAllResultRes(groupId, matchResults);
@@ -83,13 +83,23 @@ public class MatchService {
         if (idempotencyKey == null) {
             return Optional.empty();
         }
-        return matchRepository.findByIdempotencyKey(idempotencyKey)
+        return matchTemplateRepository.findCommittedByIdempotencyKey(idempotencyKey)
                 .map(match -> {
                     if (!match.isSameRequest(groupId, names)) {
                         throw new CustomException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
                     }
                     return MatchDtoMapper.toMatchAllResultRes(match.getGroupId(), match.getMatches());
                 });
+    }
+
+    // 같은 키 문서가 과반 복제 전이면 첫 요청이 아직 끝나지 않았음을 응답
+    private Optional<MatchAllResultRes> findSavedResultOrInProgress(String groupId, List<String> names,
+                                                                    String idempotencyKey) {
+        Optional<MatchAllResultRes> savedResult = findSavedResult(groupId, names, idempotencyKey);
+        if (savedResult.isEmpty() && idempotencyKey != null && matchRepository.existsByIdempotencyKey(idempotencyKey)) {
+            throw new CustomException(ErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS);
+        }
+        return savedResult;
     }
 
     public MatchGetGroupResultRes getGroupResult(MatchGetGroupResultReq req) {
