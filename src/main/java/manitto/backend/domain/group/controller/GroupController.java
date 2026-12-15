@@ -11,11 +11,13 @@ import manitto.backend.domain.group.service.GroupService;
 import manitto.backend.global.config.annotation.CustomExceptionDescription;
 import manitto.backend.global.config.swagger.SwaggerResponseDescription;
 import manitto.backend.global.dto.response.SuccessResponse;
+import manitto.backend.global.util.IdempotencyKey;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,9 +33,10 @@ public class GroupController {
     @CustomExceptionDescription(SwaggerResponseDescription.GROUP_CREATE)
     @PostMapping("")
     public SuccessResponse<GroupCreateRes> create(
+            @RequestHeader(value = IdempotencyKey.HEADER, required = false) String idempotencyKey,
             @Validated @RequestBody GroupCreateReq req
     ) {
-        return SuccessResponse.ok(groupService.create(req));
+        return SuccessResponse.ok(groupService.create(req, idempotencyKey));
     }
 
     @Operation(summary = "누적 그룹 개수 조회", description = "지금까지 생성되었던 그룹의 총 개수를 조회합니다.")

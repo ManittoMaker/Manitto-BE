@@ -1,6 +1,8 @@
 package manitto.backend.domain.group.repository;
 
+import com.mongodb.ReadConcern;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import manitto.backend.domain.group.entity.Group;
 import manitto.backend.global.exception.CustomException;
@@ -15,6 +17,13 @@ import org.springframework.stereotype.Repository;
 public class GroupTemplateRepository {
 
     private final MongoTemplate mongoTemplate;
+
+    // 롤백될 수 있는 문서를 결과로 반환하지 않기 위해 과반의 노드에 복제된 문서만 조회
+    public Optional<Group> findCommittedByIdempotencyKey(String idempotencyKey) {
+        Query query = new Query(Criteria.where("idempotencyKey").is(idempotencyKey))
+                .withReadConcern(ReadConcern.MAJORITY);
+        return Optional.ofNullable(mongoTemplate.findOne(query, Group.class));
+    }
 
     public Group findGroupByLeaderNameAndGroupNameAndPassword(String leaderName, String groupName, String password) {
         Query query = new Query();

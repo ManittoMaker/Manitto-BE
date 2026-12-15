@@ -3,13 +3,22 @@ package manitto.backend.global.exception;
 
 import static manitto.backend.global.exception.ErrorCode.NOT_FOUND_PATH;
 
+import com.mongodb.MongoConnectionPoolClearedException;
+import com.mongodb.MongoException;
+import com.mongodb.MongoServerUnavailableException;
+import com.mongodb.MongoSocketException;
+import com.mongodb.MongoTimeoutException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import manitto.backend.global.dto.response.ErrorResponse;
 import manitto.backend.global.dto.response.result.ParameterData;
 import manitto.backend.global.dto.response.result.ServerErrorData;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.data.mongodb.UncategorizedMongoDbException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -29,6 +38,11 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 public class ExceptionAdvice {
 
+    // MongoDB 8.0.38 error_codes.yml의 RetriableError 분류
+    private static final Set<Integer> RETRIABLE_MONGO_ERROR_CODES = Set.of(
+            6, 7, 89, 91, 134, 189, 262, 317, 358, 384, 402, 407, 412, 462,
+            9001, 10107, 11600, 11602, 13435, 13436, 50915, 91331);
+
     /**
      * 등록되지 않은 예외
      */
@@ -45,6 +59,38 @@ public class ExceptionAdvice {
                 .errorMessage(e.getMessage())
                 .build();
         return ErrorResponse.of(ErrorCode.SERVER_UNTRACKED_ERROR, serverErrorData);
+    }
+
+    /**
+     * MongoDB 예외
+     */
+    @ExceptionHandler({DataAccessResourceFailureException.class, UncategorizedMongoDbException.class})
+    public ResponseEntity<ErrorResponse<?>> handleMongoDbException(DataAccessException e) {
+        // 재시도하면 성공할 수 있는 오류는 503으로 응답
+        if (isRetriable(e)) {
+            log.warn("[DB UNAVAILABLE] class: [{}], message: [{}]",
+                    e.getClass().getSimpleName(),
+                    e.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ErrorResponse.of(ErrorCode.DB_UNAVAILABLE));
+        }
+        return ResponseEntity.internalServerError().body(handleUntrackedException(e));
+    }
+
+    // 드라이버와 Spring이 예외를 감싸거나 다른 타입으로 바꾸므로 원인을 따라가며 오류 코드와 드라이버 예외로 판별
+    private boolean isRetriable(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof MongoSocketException
+                    || cause instanceof MongoTimeoutException
+                    || cause instanceof MongoConnectionPoolClearedException
+                    || cause instanceof MongoServerUnavailableException) {
+                return true;
+            }
+            if (cause instanceof MongoException mongoException
+                    && RETRIABLE_MONGO_ERROR_CODES.contains(mongoException.getCode())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

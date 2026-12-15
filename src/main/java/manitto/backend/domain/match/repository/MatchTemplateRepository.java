@@ -1,6 +1,8 @@
 package manitto.backend.domain.match.repository;
 
+import com.mongodb.ReadConcern;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import manitto.backend.domain.match.entity.Match;
 import manitto.backend.domain.match.entity.MatchResult;
@@ -16,6 +18,13 @@ import org.springframework.stereotype.Repository;
 public class MatchTemplateRepository {
 
     private final MongoTemplate mongoTemplate;
+
+    // 롤백될 수 있는 문서를 결과로 반환하지 않기 위해 과반의 노드에 복제된 문서만 조회
+    public Optional<Match> findCommittedByIdempotencyKey(String idempotencyKey) {
+        Query query = new Query(Criteria.where("idempotencyKey").is(idempotencyKey))
+                .withReadConcern(ReadConcern.MAJORITY);
+        return Optional.ofNullable(mongoTemplate.findOne(query, Match.class));
+    }
 
     public MatchResult findMatchResultByGroupIdAndGiverAndPassword(String groupId, String giver, String password) {
         Match match = findMatchByGroupId(groupId);

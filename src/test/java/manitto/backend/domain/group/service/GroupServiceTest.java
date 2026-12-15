@@ -3,8 +3,12 @@ package manitto.backend.domain.group.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import manitto.backend.config.mongo.EnableMongoTestServer;
 import manitto.backend.domain.group.dto.request.GroupCreateReq;
@@ -13,13 +17,18 @@ import manitto.backend.domain.group.dto.response.GroupCreateRes;
 import manitto.backend.domain.group.entity.Group;
 import manitto.backend.domain.group.repository.GroupCountTemplateRepository;
 import manitto.backend.domain.group.repository.GroupRepository;
+import manitto.backend.domain.group.repository.GroupTemplateRepository;
 import manitto.backend.global.exception.CustomException;
+import manitto.backend.global.exception.ErrorCode;
 import manitto.backend.testUtil.GroupDtoMother;
+import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @Tag("integration")
 @SpringBootTest
@@ -32,6 +41,12 @@ public class GroupServiceTest {
     private GroupRepository groupRepository;
     @Autowired
     private GroupCountTemplateRepository groupCountTemplateRepository;
+    @Autowired
+    private MongoTemplate mongoTemplate;
+    @MockitoSpyBean
+    private GroupValidator groupValidator;
+    @MockitoSpyBean
+    private GroupTemplateRepository groupTemplateRepository;
 
     @BeforeEach
     void setUp() {
@@ -110,5 +125,102 @@ public class GroupServiceTest {
 
         // then
         assertThat(result.getCount()).isInstanceOf(Integer.class);
+    }
+
+    @Test
+    void create_정상_같은_멱등_키로_재요청하면_처음_결과를_반환하고_그룹은_하나만_저장한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+        GroupCreateRes first = groupService.create(req, key);
+
+        // when
+        GroupCreateRes retried = groupService.create(req, key);
+
+        // then
+        assertThat(retried.getGroupId()).isEqualTo(first.getGroupId());
+        assertThat(retried.getPassword()).isEqualTo(first.getPassword());
+        assertThat(groupRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void create_에러_같은_멱등_키로_다른_내용을_요청하면_거절한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        groupService.create(GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리"), key);
+        GroupCreateReq otherReq = GroupDtoMother.createGroupCreateReq("동물", "고양이");
+
+        // when, then
+        assertThatThrownBy(() -> groupService.create(otherReq, key))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+        assertThat(groupRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void create_정상_멱등_키_없이_생성한_서로_다른_그룹은_키_인덱스에서_충돌하지_않는다() {
+        groupService.create(GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리"), null);
+        groupService.create(GroupDtoMother.createGroupCreateReq("동물", "고양이"), null);
+
+        assertThat(groupRepository.count()).isEqualTo(2);
+        assertThat(mongoTemplate.getCollection("groups")
+                .countDocuments(new Document("idempotencyKey", new Document("$exists", true))))
+                .isZero();
+    }
+
+    @Test
+    void create_정상_검증_중에_같은_멱등_키의_그룹이_저장되면_저장된_그룹을_반환한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+        Group saved = Group.create("팽도리", "포켓몬", "password", key);
+        doAnswer(invocation -> {
+            groupRepository.save(saved);
+            return invocation.callRealMethod();
+        }).when(groupValidator).validateLeaderAndGroupUnique(any(), any());
+
+        // when
+        GroupCreateRes result = groupService.create(req, key);
+
+        // then
+        assertThat(result.getGroupId()).isEqualTo(saved.getId());
+        assertThat(groupRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void create_정상_저장_직전에_같은_멱등_키의_그룹이_저장되면_저장된_그룹을_반환한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+        Group saved = Group.create("팽도리", "포켓몬", "password", key);
+        doAnswer(invocation -> {
+            groupRepository.save(saved);
+            return null;
+        }).when(groupValidator).validateLeaderAndGroupUnique(any(), any());
+
+        // when
+        GroupCreateRes result = groupService.create(req, key);
+
+        // then
+        assertThat(result.getGroupId()).isEqualTo(saved.getId());
+        assertThat(groupRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void create_에러_같은_멱등_키의_그룹이_과반_복제_전이면_처리_중으로_거절한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+        groupRepository.save(Group.create("팽도리", "포켓몬", "password", key));
+        // 테스트 DB는 노드가 하나라 바로 과반 복제되므로, 과반 조회에서 보이지 않는 상태를 만듦
+        doReturn(Optional.empty()).when(groupTemplateRepository).findCommittedByIdempotencyKey(key);
+
+        // when, then
+        assertThatThrownBy(() -> groupService.create(req, key))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS);
+        assertThat(groupRepository.count()).isEqualTo(1);
     }
 }

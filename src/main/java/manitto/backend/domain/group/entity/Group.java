@@ -13,6 +13,7 @@ import manitto.backend.global.entity.BaseEntity;
 import manitto.backend.global.exception.CustomException;
 import manitto.backend.global.exception.ErrorCode;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 @Document(collection = "groups")
@@ -28,6 +29,8 @@ public class Group extends BaseEntity {
     private String leaderName;
     private String groupName;
     private String password;
+    @Indexed(name = "idempotency_key", unique = true, partialFilter = "{ 'idempotencyKey': { $exists: true } }")
+    private String idempotencyKey;
 
     @Override
     public void generateNewId() {
@@ -35,6 +38,10 @@ public class Group extends BaseEntity {
     }
 
     public static Group create(String leaderName, String groupName, String password) {
+        return create(leaderName, groupName, password, null);
+    }
+
+    public static Group create(String leaderName, String groupName, String password, String idempotencyKey) {
         if (!isMeaningful(leaderName) || !isMeaningful(groupName) || !isMeaningful(password)) {
             throw new CustomException(ErrorCode.INVALID_PARAMETER);
         }
@@ -44,6 +51,11 @@ public class Group extends BaseEntity {
                 .leaderName(stripBlank(leaderName))
                 .groupName(stripBlank(groupName))
                 .password(stripBlank(password))
+                .idempotencyKey(idempotencyKey)
                 .build();
+    }
+
+    public boolean isSameRequest(String leaderName, String groupName) {
+        return this.leaderName.equals(stripBlank(leaderName)) && this.groupName.equals(stripBlank(groupName));
     }
 }

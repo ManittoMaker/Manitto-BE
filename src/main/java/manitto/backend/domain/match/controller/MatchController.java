@@ -13,6 +13,7 @@ import manitto.backend.domain.match.service.MatchService;
 import manitto.backend.global.config.annotation.CustomExceptionDescription;
 import manitto.backend.global.config.swagger.SwaggerResponseDescription;
 import manitto.backend.global.dto.response.SuccessResponse;
+import manitto.backend.global.util.IdempotencyKey;
 import manitto.backend.global.util.StringProcessor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.validation.annotation.Validated;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -48,9 +50,10 @@ public class MatchController {
     @PostMapping("/{groupId}")
     public SuccessResponse<MatchAllResultRes> matchStart(
             @PathVariable("groupId") String groupId,
+            @RequestHeader(value = IdempotencyKey.HEADER, required = false) String idempotencyKey,
             @Validated @RequestBody MatchStartReq req
     ) {
-        return SuccessResponse.ok(matchService.matchStart(groupId, req));
+        return SuccessResponse.ok(matchService.matchStart(groupId, req, idempotencyKey));
     }
 
     @Operation(summary = "기존 그룹 매칭 결과 조회(전체)", description = "특정 그룹의 모든 사용자에 대한 매칭 결과를 조회합니다.")

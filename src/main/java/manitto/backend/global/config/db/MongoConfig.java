@@ -1,5 +1,7 @@
 package manitto.backend.global.config.db;
 
+import java.util.concurrent.TimeUnit;
+import org.springframework.boot.mongodb.autoconfigure.MongoClientSettingsBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.mongodb.MongoDatabaseFactory;
@@ -13,6 +15,15 @@ import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
 @Configuration
 @EnableMongoAuditing
 public class MongoConfig {
+
+    // Primary를 찾지 못하면 FE 재시도보다 먼저 실패하도록 기본값 30초에서 줄임
+    private static final long SERVER_SELECTION_TIMEOUT_SECONDS = 2;
+
+    @Bean
+    public MongoClientSettingsBuilderCustomizer serverSelectionTimeoutCustomizer() {
+        return builder -> builder.applyToClusterSettings(cluster ->
+                cluster.serverSelectionTimeout(SERVER_SELECTION_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
 
     @Bean
     public MappingMongoConverter mappingMongoConverter(
