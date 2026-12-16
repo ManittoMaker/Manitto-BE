@@ -2,6 +2,9 @@ spring:
   profiles:
     default: prod
 
+  application:
+    name: manitto
+
   # 공통
   data:
     mongodb:
@@ -33,6 +36,9 @@ management:
       export:
         otlp:
           endpoint: ${TEMPO_ENDPOINT}
+    resource-attributes:
+      service:
+        name: manitto
   otlp:
     metrics:
       export:
