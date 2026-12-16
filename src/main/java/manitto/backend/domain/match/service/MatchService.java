@@ -3,6 +3,7 @@ package manitto.backend.domain.match.service;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import manitto.backend.domain.group.entity.Group;
 import manitto.backend.domain.group.repository.GroupTemplateRepository;
 import manitto.backend.domain.group.service.GroupValidator;
@@ -25,6 +26,7 @@ import manitto.backend.global.util.StringProcessor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MatchService {
@@ -103,10 +105,33 @@ public class MatchService {
     }
 
     public MatchGetGroupResultRes getGroupResult(MatchGetGroupResultReq req) {
-        Group group = groupTemplateRepository.findGroupByLeaderNameAndGroupNameAndPassword(req.getLeaderName(),
-                req.getGroupName(), req.getPassword());
+        Group group = findGroupByLeaderNameAndGroupNameAndPassword(req.getLeaderName(), req.getGroupName(),
+                req.getPassword());
         Match match = matchTemplateRepository.findMatchByGroupId(group.getId());
 
         return MatchDtoMapper.toMatchGetGroupResultRes(group.getId(), match.getMatches());
+    }
+
+    private Group findGroupByLeaderNameAndGroupNameAndPassword(String leaderName, String groupName,
+                                                              String password) {
+        List<Group> groups = groupTemplateRepository.findGroupsByLeaderNameAndGroupName(leaderName, groupName);
+        if (groups.isEmpty()) {
+            throw new CustomException(ErrorCode.GROUP_NOT_FOUND);
+        }
+
+        List<Group> passwordMatchedGroups = groups.stream()
+                .filter(group -> group.matchesPassword(password))
+                .toList();
+
+        if (passwordMatchedGroups.isEmpty()) {
+            groups.forEach(group -> log.info("[GROUP PASSWORD MISMATCH] groupId: [{}], variant: [{}]",
+                    group.getId(), group.getVariant()));
+            throw new CustomException(ErrorCode.GROUP_PASSWORD_MISMATCH);
+        }
+        if (passwordMatchedGroups.size() > 1) {
+            throw new CustomException(ErrorCode.GROUP_INTEGRITY_VIOLATION);
+        }
+
+        return passwordMatchedGroups.get(0);
     }
 }

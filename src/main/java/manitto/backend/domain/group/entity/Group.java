@@ -62,6 +62,10 @@ public class Group extends BaseEntity {
                 .build();
     }
 
+    public boolean matchesPassword(String password) {
+        return this.password.equals(password);
+    }
+
     public boolean isSameRequest(String leaderName, String groupName) {
         return this.leaderName.equals(stripBlank(leaderName)) && this.groupName.equals(stripBlank(groupName));
     }
