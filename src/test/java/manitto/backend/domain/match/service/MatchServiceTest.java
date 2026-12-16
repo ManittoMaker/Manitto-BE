@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 import manitto.backend.config.mongo.EnableMongoTestServer;
 import manitto.backend.domain.group.dto.response.GroupGetNameRes;
 import manitto.backend.domain.group.entity.Group;
+import manitto.backend.domain.group.entity.GroupVariant;
 import manitto.backend.domain.group.repository.GroupRepository;
 import manitto.backend.domain.group.service.GroupService;
 import manitto.backend.domain.match.dto.request.MatchGetGroupResultReq;
@@ -35,14 +36,18 @@ import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @Tag("integration")
 @SpringBootTest
 @EnableMongoTestServer
+@ExtendWith(OutputCaptureExtension.class)
 class MatchServiceTest {
 
     private static final List<String> NAMES = List.of("name1", "name2", "name3");
@@ -225,6 +230,53 @@ class MatchServiceTest {
             assertThat(matchesResult.get(i).getPassword()).isEqualTo(matches.get(i).getPassword());
             assertThat(matchesResult.get(i).getReceiver()).isEqualTo(matches.get(i).getReceiver());
         }
+    }
+
+    @Test
+    void getGroupResult_정상_조회에_성공하면_그룹_ID와_variant를_로그로_남긴다(CapturedOutput output) {
+        // given
+        Group group = groupRepository.save(Group.create("리더명", "그룹명", "그룹 비밀번호", null, GroupVariant.B));
+        matchRepository.save(Match.create(group.getId(), List.of(
+                MatchResult.create("멤버1", "멤버1 비밀번호", "멤버2"),
+                MatchResult.create("멤버2", "멤버2 비밀번호", "멤버1")
+        )));
+
+        // when
+        matchService.getGroupResult(MatchDtoMother.createMatchGetGroupResultReq("리더명", "그룹명", "그룹 비밀번호"));
+
+        // then
+        assertThat(output.getOut()).contains("[GROUP RESULT LOOKUP]", "result=success",
+                "feature_flag.key=match_modal", "feature_flag.result.variant=B",
+                "feature_flag.context.id=" + group.getId());
+    }
+
+    @Test
+    void getGroupResult_에러_비밀번호가_틀리면_그룹_ID와_variant를_로그로_남긴다(CapturedOutput output) {
+        // given
+        Group group = groupRepository.save(Group.create("리더명", "그룹명", "그룹 비밀번호", null, GroupVariant.B));
+        MatchGetGroupResultReq req = MatchDtoMother.createMatchGetGroupResultReq("리더명", "그룹명", "틀린 비밀번호");
+
+        // when, then
+        assertThatThrownBy(() -> matchService.getGroupResult(req))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.GROUP_PASSWORD_MISMATCH);
+        assertThat(output.getOut()).contains("[GROUP RESULT LOOKUP]", "result=password_mismatch",
+                "feature_flag.key=match_modal", "feature_flag.result.variant=B",
+                "feature_flag.context.id=" + group.getId());
+    }
+
+    @Test
+    void getGroupResult_에러_variant가_없는_그룹도_비밀번호가_틀리면_비밀번호_불일치() {
+        // given
+        groupRepository.save(Group.create("리더명", "그룹명", "그룹 비밀번호"));
+        MatchGetGroupResultReq req = MatchDtoMother.createMatchGetGroupResultReq("리더명", "그룹명", "틀린 비밀번호");
+
+        // when, then
+        assertThatThrownBy(() -> matchService.getGroupResult(req))
+                .isInstanceOf(CustomException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.GROUP_PASSWORD_MISMATCH);
     }
 
     @Test
