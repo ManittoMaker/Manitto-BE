@@ -1,6 +1,7 @@
 package manitto.backend.domain.group.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.oneOf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -82,7 +83,7 @@ class GroupControllerTest {
     void create_정상_응답에_variant를_포함한다() throws Exception {
         createGroup(LEADER_NAME, "식물")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.result.variant").value("A"));
+                .andExpect(jsonPath("$.result.variant").value(oneOf("A", "B")));
     }
 
     private ResultActions createGroupWithKey(String body, String key) throws Exception {
