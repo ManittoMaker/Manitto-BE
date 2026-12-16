@@ -1,8 +1,11 @@
 package manitto.backend.domain.match.service;
 
+import static net.logstash.logback.argument.StructuredArguments.kv;
+
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import manitto.backend.domain.group.entity.Group;
 import manitto.backend.domain.group.repository.GroupTemplateRepository;
 import manitto.backend.domain.group.service.GroupValidator;
@@ -25,6 +28,7 @@ import manitto.backend.global.util.StringProcessor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MatchService {
@@ -103,10 +107,43 @@ public class MatchService {
     }
 
     public MatchGetGroupResultRes getGroupResult(MatchGetGroupResultReq req) {
-        Group group = groupTemplateRepository.findGroupByLeaderNameAndGroupNameAndPassword(req.getLeaderName(),
-                req.getGroupName(), req.getPassword());
+        Group group = findGroupByLeaderNameAndGroupNameAndPassword(req.getLeaderName(), req.getGroupName(),
+                req.getPassword());
         Match match = matchTemplateRepository.findMatchByGroupId(group.getId());
 
         return MatchDtoMapper.toMatchGetGroupResultRes(group.getId(), match.getMatches());
+    }
+
+    private Group findGroupByLeaderNameAndGroupNameAndPassword(String leaderName, String groupName,
+                                                              String password) {
+        List<Group> groups = groupTemplateRepository.findGroupsByLeaderNameAndGroupName(leaderName, groupName);
+        if (groups.isEmpty()) {
+            throw new CustomException(ErrorCode.GROUP_NOT_FOUND);
+        }
+
+        List<Group> passwordMatchedGroups = groups.stream()
+                .filter(group -> group.matchesPassword(password))
+                .toList();
+
+        if (passwordMatchedGroups.isEmpty()) {
+            groups.forEach(group -> logGroupResultLookup(group, "password_mismatch"));
+            throw new CustomException(ErrorCode.GROUP_PASSWORD_MISMATCH);
+        }
+        if (passwordMatchedGroups.size() > 1) {
+            throw new CustomException(ErrorCode.GROUP_INTEGRITY_VIOLATION);
+        }
+
+        Group group = passwordMatchedGroups.get(0);
+        logGroupResultLookup(group, "success");
+        return group;
+    }
+
+    // 매칭 확인 화면 A/B 테스트 분석용. 키는 OpenTelemetry feature flag 시맨틱 컨벤션을 따름
+    private void logGroupResultLookup(Group group, String result) {
+        log.info("[GROUP RESULT LOOKUP] {}, {}, {}, {}",
+                kv("result", result),
+                kv("feature_flag.key", "match_modal"),
+                kv("feature_flag.result.variant", group.getVariant()),
+                kv("feature_flag.context.id", group.getId()));
     }
 }
