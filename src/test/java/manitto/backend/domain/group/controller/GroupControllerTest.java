@@ -78,6 +78,13 @@ class GroupControllerTest {
         assertThat(groupRepository.count()).isEqualTo(2);
     }
 
+    @Test
+    void create_정상_응답에_variant를_포함한다() throws Exception {
+        createGroup(LEADER_NAME, "식물")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.variant").value("A"));
+    }
+
     private ResultActions createGroupWithKey(String body, String key) throws Exception {
         return mockMvc.perform(post("/api/groups")
                 .header(IdempotencyKey.HEADER, key)

@@ -15,6 +15,7 @@ import manitto.backend.domain.group.dto.request.GroupCreateReq;
 import manitto.backend.domain.group.dto.response.GroupCountRes;
 import manitto.backend.domain.group.dto.response.GroupCreateRes;
 import manitto.backend.domain.group.entity.Group;
+import manitto.backend.domain.group.entity.GroupVariant;
 import manitto.backend.domain.group.repository.GroupCountTemplateRepository;
 import manitto.backend.domain.group.repository.GroupRepository;
 import manitto.backend.domain.group.repository.GroupTemplateRepository;
@@ -47,6 +48,8 @@ public class GroupServiceTest {
     private GroupValidator groupValidator;
     @MockitoSpyBean
     private GroupTemplateRepository groupTemplateRepository;
+    @MockitoSpyBean
+    private GroupVariantAssigner groupVariantAssigner;
 
     @BeforeEach
     void setUp() {
@@ -141,6 +144,38 @@ public class GroupServiceTest {
         assertThat(retried.getGroupId()).isEqualTo(first.getGroupId());
         assertThat(retried.getPassword()).isEqualTo(first.getPassword());
         assertThat(groupRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void create_정상_배정된_variant를_저장하고_응답한다() {
+        // given
+        doReturn(GroupVariant.B).when(groupVariantAssigner).assign();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+
+        // when
+        GroupCreateRes result = groupService.create(req);
+
+        // then
+        assertThat(result.getVariant()).isEqualTo(GroupVariant.B);
+        assertThat(groupRepository.findById(result.getGroupId()))
+                .get()
+                .extracting(Group::getVariant)
+                .isEqualTo(GroupVariant.B);
+    }
+
+    @Test
+    void create_정상_같은_멱등_키로_재요청하면_처음_배정된_variant를_반환한다() {
+        // given
+        String key = UUID.randomUUID().toString();
+        GroupCreateReq req = GroupDtoMother.createGroupCreateReq("포켓몬", "팽도리");
+        doReturn(GroupVariant.B, GroupVariant.A).when(groupVariantAssigner).assign();
+        groupService.create(req, key);
+
+        // when
+        GroupCreateRes retried = groupService.create(req, key);
+
+        // then
+        assertThat(retried.getVariant()).isEqualTo(GroupVariant.B);
     }
 
     @Test
