@@ -1,5 +1,7 @@
 package manitto.backend.global.config.db;
 
+import com.mongodb.observability.ObservabilitySettings;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.concurrent.TimeUnit;
 import org.springframework.boot.mongodb.autoconfigure.MongoClientSettingsBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -23,6 +25,15 @@ public class MongoConfig {
     public MongoClientSettingsBuilderCustomizer serverSelectionTimeoutCustomizer() {
         return builder -> builder.applyToClusterSettings(cluster ->
                 cluster.serverSelectionTimeout(SERVER_SELECTION_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    @Bean
+    public MongoClientSettingsBuilderCustomizer mongoObservabilityCustomizer(ObservationRegistry observationRegistry) {
+        return builder -> builder.observabilitySettings(
+                ObservabilitySettings.micrometerBuilder()
+                        .observationRegistry(observationRegistry)
+                        .build()
+        );
     }
 
     @Bean
