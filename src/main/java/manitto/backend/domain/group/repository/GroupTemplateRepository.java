@@ -4,6 +4,7 @@ import com.mongodb.ReadConcern;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import manitto.backend.domain.group.entity.Group;
 import manitto.backend.global.exception.CustomException;
 import manitto.backend.global.exception.ErrorCode;
@@ -12,6 +13,7 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Repository;
 
+@Slf4j
 @Repository
 @RequiredArgsConstructor
 public class GroupTemplateRepository {
@@ -40,6 +42,8 @@ public class GroupTemplateRepository {
                 .toList();
 
         if (passwordMatchedGroups.isEmpty()) {
+            groups.forEach(group -> log.info("[GROUP PASSWORD MISMATCH] groupId: [{}], variant: [{}]",
+                    group.getId(), group.getVariant()));
             throw new CustomException(ErrorCode.GROUP_PASSWORD_MISMATCH);
         }
         if (passwordMatchedGroups.size() > 1) {
