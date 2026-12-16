@@ -1,5 +1,7 @@
 package manitto.backend.domain.match.service;
 
+import static net.logstash.logback.argument.StructuredArguments.kv;
+
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -124,14 +126,24 @@ public class MatchService {
                 .toList();
 
         if (passwordMatchedGroups.isEmpty()) {
-            groups.forEach(group -> log.info("[GROUP PASSWORD MISMATCH] groupId: [{}], variant: [{}]",
-                    group.getId(), group.getVariant()));
+            groups.forEach(group -> logGroupResultLookup(group, "password_mismatch"));
             throw new CustomException(ErrorCode.GROUP_PASSWORD_MISMATCH);
         }
         if (passwordMatchedGroups.size() > 1) {
             throw new CustomException(ErrorCode.GROUP_INTEGRITY_VIOLATION);
         }
 
-        return passwordMatchedGroups.get(0);
+        Group group = passwordMatchedGroups.get(0);
+        logGroupResultLookup(group, "success");
+        return group;
+    }
+
+    // 매칭 확인 화면 A/B 테스트 분석용. 키는 OpenTelemetry feature flag 시맨틱 컨벤션을 따름
+    private void logGroupResultLookup(Group group, String result) {
+        log.info("[GROUP RESULT LOOKUP] {}, {}, {}, {}",
+                kv("result", result),
+                kv("feature_flag.key", "match_modal"),
+                kv("feature_flag.result.variant", group.getVariant()),
+                kv("feature_flag.context.id", group.getId()));
     }
 }
