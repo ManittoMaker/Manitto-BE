@@ -31,6 +31,7 @@ public class Group extends BaseEntity {
     private String password;
     @Indexed(name = "idempotency_key", unique = true, partialFilter = "{ 'idempotencyKey': { $exists: true } }")
     private String idempotencyKey;
+    private GroupVariant variant;
 
     @Override
     public void generateNewId() {
@@ -42,6 +43,11 @@ public class Group extends BaseEntity {
     }
 
     public static Group create(String leaderName, String groupName, String password, String idempotencyKey) {
+        return create(leaderName, groupName, password, idempotencyKey, null);
+    }
+
+    public static Group create(String leaderName, String groupName, String password, String idempotencyKey,
+                               GroupVariant variant) {
         if (!isMeaningful(leaderName) || !isMeaningful(groupName) || !isMeaningful(password)) {
             throw new CustomException(ErrorCode.INVALID_PARAMETER);
         }
@@ -52,7 +58,12 @@ public class Group extends BaseEntity {
                 .groupName(stripBlank(groupName))
                 .password(stripBlank(password))
                 .idempotencyKey(idempotencyKey)
+                .variant(variant)
                 .build();
+    }
+
+    public boolean matchesPassword(String password) {
+        return this.password.equals(password);
     }
 
     public boolean isSameRequest(String leaderName, String groupName) {

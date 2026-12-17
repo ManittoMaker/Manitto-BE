@@ -29,6 +29,7 @@ public class GroupService {
     private final GroupCountIncrementer groupCountIncrementer;
     private final GroupCountTemplateRepository groupCountTemplateRepository;
     private final GlobalMongoTemplateRepository globalMongoTemplateRepository;
+    private final GroupVariantAssigner groupVariantAssigner;
 
     public GroupCreateRes create(GroupCreateReq req) {
         return create(req, null);
@@ -49,7 +50,7 @@ public class GroupService {
         }
 
         Group group = Group.create(req.getLeaderName(), req.getGroupName(), PasswordProvider.generatePassword(),
-                idempotencyKey);
+                idempotencyKey, groupVariantAssigner.assign());
         try {
             globalMongoTemplateRepository.saveWithoutDuplicatedId(group, Group.class);
         } catch (DuplicateKeyException e) {
@@ -84,7 +85,7 @@ public class GroupService {
 
     private GroupCreateRes toGroupCreateRes(Group group) {
         return GroupDtoMapper.toGroupCreateRes(group.getId(), group.getLeaderName(), group.getGroupName(),
-                group.getPassword());
+                group.getPassword(), group.getVariant());
     }
 
     public GroupCountRes count() {
