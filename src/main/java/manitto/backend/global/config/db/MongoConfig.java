@@ -2,8 +2,8 @@ package manitto.backend.global.config.db;
 
 import com.mongodb.observability.ObservabilitySettings;
 import io.micrometer.common.KeyValue;
-import io.micrometer.observation.ObservationFilter;
 import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.observation.transport.SenderContext;
 import java.util.concurrent.TimeUnit;
 import org.springframework.boot.mongodb.autoconfigure.MongoClientSettingsBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -31,22 +31,25 @@ public class MongoConfig {
 
     @Bean
     public MongoClientSettingsBuilderCustomizer mongoObservabilityCustomizer(ObservationRegistry observationRegistry) {
+        observationRegistry.observationConfig().observationFilter(context -> {
+            KeyValue dbSystem = context.getLowCardinalityKeyValue("db.system.name");
+            if (dbSystem == null) {
+                dbSystem = context.getHighCardinalityKeyValue("db.system.name");
+            }
+            if (dbSystem != null && "mongodb".equals(dbSystem.getValue())) {
+                context.addLowCardinalityKeyValue(KeyValue.of("peer.service", "mongodb"));
+                if (context instanceof SenderContext<?> senderContext) {
+                    senderContext.setRemoteServiceName("mongodb");
+                }
+            }
+            return context;
+        });
+
         return builder -> builder.observabilitySettings(
                 ObservabilitySettings.micrometerBuilder()
                         .observationRegistry(observationRegistry)
                         .build()
         );
-    }
-
-    @Bean
-    public ObservationFilter mongoPeerServiceFilter() {
-        return context -> {
-            KeyValue dbSystem = context.getLowCardinalityKeyValue("db.system.name");
-            if (dbSystem != null && "mongodb".equals(dbSystem.getValue())) {
-                context.addLowCardinalityKeyValue(KeyValue.of("peer.service", "mongodb"));
-            }
-            return context;
-        };
     }
 
     @Bean
