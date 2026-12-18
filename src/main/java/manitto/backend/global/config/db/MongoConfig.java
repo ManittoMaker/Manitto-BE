@@ -1,6 +1,8 @@
 package manitto.backend.global.config.db;
 
 import com.mongodb.observability.ObservabilitySettings;
+import io.micrometer.common.KeyValue;
+import io.micrometer.observation.ObservationFilter;
 import io.micrometer.observation.ObservationRegistry;
 import java.util.concurrent.TimeUnit;
 import org.springframework.boot.mongodb.autoconfigure.MongoClientSettingsBuilderCustomizer;
@@ -34,6 +36,17 @@ public class MongoConfig {
                         .observationRegistry(observationRegistry)
                         .build()
         );
+    }
+
+    @Bean
+    public ObservationFilter mongoPeerServiceFilter() {
+        return context -> {
+            KeyValue dbSystem = context.getLowCardinalityKeyValue("db.system.name");
+            if (dbSystem != null && "mongodb".equals(dbSystem.getValue())) {
+                context.addLowCardinalityKeyValue(KeyValue.of("peer.service", "mongodb"));
+            }
+            return context;
+        };
     }
 
     @Bean
