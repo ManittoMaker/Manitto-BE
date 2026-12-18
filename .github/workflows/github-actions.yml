@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build-and-deploy-primary:
     runs-on: self-hosted
     steps:
       - name: Checkout Repository
@@ -39,9 +39,45 @@ jobs:
       - name: Run Deployment Script
         run: ../deploy.sh
 
+  deploy-secondary:
+    runs-on: self-hosted
+    needs: build-and-deploy-primary
+    timeout-minutes: 5
+    env:
+      HOST: ${{ secrets.SECONDARY_HOST }}
+      IMAGE: ${{ secrets.DOCKER_IMAGE_NAME }}:latest
+      SSH_OPTS: -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=3
+    steps:
+      - name: Set up SSH Key
+        run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/secondary_key"
+          echo "${{ secrets.SECONDARY_SSH_KEY }}" > "$RUNNER_TEMP/secondary_key"
+          echo "${{ secrets.SECONDARY_KNOWN_HOSTS }}" > "$RUNNER_TEMP/secondary_known_hosts"
+
+      - name: Copy Docker Image to Secondary
+        run: |
+          # DB 복제와 업로드 회선을 같이 쓰므로 속도 제한
+          docker save "$IMAGE" | ssh $SSH_OPTS -i "$RUNNER_TEMP/secondary_key" -o UserKnownHostsFile="$RUNNER_TEMP/secondary_known_hosts" "$HOST" \
+            "docker tag $IMAGE ${IMAGE%:*}:previous 2>/dev/null; pv -f -i 10 -L 20M | docker load"
+
+      - name: Run Secondary Deployment
+        run: |
+          echo "${{ secrets.APPLICATION_ENV }}" | base64 --decode | ssh $SSH_OPTS -i "$RUNNER_TEMP/secondary_key" -o UserKnownHostsFile="$RUNNER_TEMP/secondary_known_hosts" "$HOST" \
+            "umask 077 && cat > ~/manitto/.env && cd ~/manitto && docker compose up -d --force-recreate && echo $GITHUB_SHA > deployed_sha && docker image prune -f"
+
+      - name: Check Secondary Health
+        run: |
+          ssh $SSH_OPTS -i "$RUNNER_TEMP/secondary_key" -o UserKnownHostsFile="$RUNNER_TEMP/secondary_known_hosts" "$HOST" \
+            'for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8080/health && exit 0; sleep 5; done; exit 1'
+
+      - name: Cleanup SSH Key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/secondary_key" "$RUNNER_TEMP/secondary_known_hosts"
+
   clean:
     runs-on: self-hosted
-    needs: build-and-deploy
+    needs: [build-and-deploy-primary, deploy-secondary]
+    if: ${{ always() && needs.build-and-deploy-primary.result == 'success' }}
     steps:
       - name: Cleanup Previous Workspace
         run: rm -rf ./*
